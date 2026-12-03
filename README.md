@@ -6,9 +6,19 @@ state, including its list, selection, and filter.
 
 ## Built-in Files mode
 
-`NewLeafType` registers the Files mode by default. It lists the current
-workspace directories. If there is no current workspace or it has no
-directories, it lists the process working directory instead.
+`NewLeafType` registers the Files mode by default. It lists the directories
+of a PathScope (feature `files`, default `current`), as the Search mode
+does:
+
+- `current` is the directories of the current workspace. A workspace without
+  directories (a plain `ge file.go`) stands for the working directory of ge.
+- `workspaces` is the directories of every open workspace except the default
+  one. When only the default workspace is open there is nothing to list.
+- `all` is the directories of every open workspace, the default one included.
+
+The mode line shows `[Files:current]`. `explorer-scope KIND` changes the
+scope of the mode shown (this pane only); the workspace setting is the
+`files` entry of the PathScope settings (`workspace-set-scope files KIND`).
 
 - Directories are shown before files and can be expanded or collapsed.
 - Typing filters the list. While a filter is active, files under the roots are
@@ -17,6 +27,24 @@ directories, it lists the process working directory instead.
 - Activating a file sends a `tree.OpenRequest` with
   `tree.DispatchLeafRequest` to the registered `editorleaf` type. The editor
   leaf type opens the path in the first editor leaf it finds.
+
+## File operations
+
+The host binds these (`ge/explorer_fileops.go`); the leaf provides
+`FileMode.Create`, `FileMode.Delete`, `FileMode.InsertDir` and
+`ExplorerLeaf.SelectedPath`.
+
+- `Delete` deletes the selected file or directory after asking. It is moved to
+  the trash (freedesktop.org Trash on Linux/BSD with a `.trashinfo` file,
+  `~/.Trash` on macOS). When that is not possible (Windows, another file
+  system), `Delete` returns an error wrapping `ErrNoTrash` and the host asks
+  again before deleting it permanently. The root directories are refused.
+- `Insert` asks for a name and creates the file in the selected directory, or
+  in the directory of the selected file. Missing directories in the name are
+  made; a name ending with `/` makes a directory. Existing files are never
+  overwritten. The new entry is unfolded and selected.
+- `C-w` copies the full path of the selected row to the kill buffer. Modes
+  implement `Pather` for it (Files and Search do).
 
 ## Git status marks
 
@@ -62,12 +90,15 @@ Replace: ...
   `Enter` on a line opens the file at the match. A click does the same as
   `Enter`.
 - The directories searched follow a PathScope (feature `search`, default
-  `current`): `current` is the current workspace, `workspaces` and `all` are
-  every open workspace. The Scope option of the form toggles current /
-  workspaces, and
+  `current`), with the same meaning as in Files mode: `current` is the
+  current workspace (the working directory for one without directories),
+  `workspaces` every open workspace except the default one, `all` every open
+  workspace. The Scope option of the form switches current → workspaces →
+  all, and `explorer-scope KIND` (in Search mode) or
   `explorer-search-scope KIND` sets it; the mode line shows
-  `[Search:current 12/3]` (lines/files). The workspace setting is the
-  `search` entry of the PathScope settings, next to `mark` and `recent`.
+  `[Search:current 12/3]` (lines/files). A scope without directories
+  searches nothing. The workspace setting is the `search` entry of the
+  PathScope settings, next to `mark`, `recent` and `files`.
 - Only valid UTF-8 text files are searched: binary files, files over 2 MB and
   the directories Files mode hides are skipped. The result is cut at 5000
   lines or 5 seconds.

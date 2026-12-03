@@ -33,6 +33,8 @@ type SearchOptions struct {
 	MatchCase bool
 	WholeWord bool
 	Regex     bool
+	// FilePattern is a whitespace-separated list of +include and -exclude globs.
+	FilePattern string
 }
 
 func (o SearchOptions) text() string {
@@ -169,21 +171,16 @@ func SearchModeFactory(roots func(pathscope.Kind) []string, defaultScope func() 
 
 // NewSearchMode makes a search mode. defaultScope may be nil (Current).
 func NewSearchMode(roots func(pathscope.Kind) []string, defaultScope func() pathscope.Kind) *SearchMode {
-	m := &SearchMode{
+	return &SearchMode{
 		roots: roots, defaultScope: defaultScope, ignore: defaultIgnore,
-		scope: pathscope.Current, collapsed: map[string]bool{},
+		scope: initialScope(defaultScope), collapsed: map[string]bool{},
 	}
-	if defaultScope != nil {
-		if k := defaultScope(); k.Valid() {
-			m.scope = k
-		}
-	}
-	return m
 }
 
 var (
 	_ Folder   = (*SearchMode)(nil)
 	_ Replacer = (*SearchMode)(nil)
+	_ Scoped   = (*SearchMode)(nil)
 )
 
 func (m *SearchMode) Name() string { return "Search" }
@@ -236,14 +233,21 @@ func (m *SearchMode) Prepare(o SearchOptions) (job func(ctx context.Context) *Se
 	if err != nil {
 		return nil, err
 	}
-	fm := FileMode{roots: func() []string { return m.roots(m.scope) }}
+	fm := FileMode{roots: m.roots, scope: m.scope}
 	roots := fm.rootDirs()
+	if len(roots) == 0 {
+		return nil, errors.New("explorer: no directory to search in the scope " + string(m.scope))
+	}
 	ignore := m.ignore
+	patterns, err := compileFilePatterns(o.FilePattern)
+	if err != nil {
+		return nil, err
+	}
 
 	return func(ctx context.Context) *SearchResult {
 		ctx, cancel := context.WithTimeout(ctx, searchMaxTime)
 		defer cancel()
-		hits, cut := searchFiles(ctx, roots, ignore, re)
+		hits, cut := searchFiles(ctx, roots, ignore, patterns, re)
 		for i := range hits {
 			hits[i].dir, hits[i].name = splitDisplay(roots, hits[i].Path)
 		}
@@ -466,7 +470,7 @@ func (m *SearchMode) MoveResult(dir int) string {
 }
 
 // searchFiles looks for re in the files under roots.
-func searchFiles(ctx context.Context, roots []string, ignore func(string, bool) bool, re *regexp.Regexp) (hits []searchHit, cut bool) {
+func searchFiles(ctx context.Context, roots []string, ignore func(string, bool) bool, patterns filePatterns, re *regexp.Regexp) (hits []searchHit, cut bool) {
 	for _, root := range roots {
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -479,7 +483,19 @@ func searchFiles(ctx context.Context, roots []string, ignore func(string, bool) 
 			if p == root {
 				return nil
 			}
-			if ignore != nil && ignore(d.Name(), d.IsDir()) {
+			rel, err := filepath.Rel(root, p)
+			if err != nil {
+				return nil
+			}
+			rel = filepath.ToSlash(rel)
+			defaultIgnored := ignore != nil && ignore(d.Name(), d.IsDir())
+			if patterns.excluded(rel, d.IsDir()) {
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if defaultIgnored && !patterns.hasInclude {
 				if d.IsDir() {
 					return fs.SkipDir
 				}
@@ -487,6 +503,12 @@ func searchFiles(ctx context.Context, roots []string, ignore func(string, bool) 
 			}
 			if !d.Type().IsRegular() {
 				return nil // directories (their files come next), links, devices
+			}
+			if defaultIgnored && !patterns.matchesInclude(rel, false) {
+				return nil
+			}
+			if patterns.hasInclude && !patterns.matchesInclude(rel, false) {
+				return nil
 			}
 			found, over := searchFile(p, re, searchMaxHits-len(hits))
 			hits = append(hits, found...)

@@ -16,42 +16,29 @@ func NewLeafType(bind ExplorerKeymapBinder) *LeafType {
 		name:       "explorerleaf",
 		bindKeymap: bind,
 		modes: []ModeFactory{
-			FileModeFactory(currentWorkspaceRoots),
-			SearchModeFactory(searchRoots, searchDefaultScope),
+			FileModeFactory(scopeRoots, defaultScopeOf(pathscope.FeatureFiles)),
+			SearchModeFactory(scopeRoots, defaultScopeOf(pathscope.FeatureSearch)),
 		},
 	}
 }
 
-// currentWorkspaceRoots returns the directories of the workspace currently
-// displayed by the active root tree. FileMode falls back to the working
-// directory when no workspace is active or it has no directories.
-func currentWorkspaceRoots() []string {
-	if w := workspace.Current(); w != nil {
-		return w.Directories
-	}
-	return nil
+// scopeRoots returns the directories of a PathScope kind for the explorer:
+// the one choice of the workspace package (workspace.ScopeRoots), the same
+// as the Mark list and recent-open make.
+func scopeRoots(k pathscope.Kind) []string {
+	return workspace.ScopeRoots(workspace.Current(), k)
 }
 
-// searchRoots returns the directories a search of the given scope covers: the
-// current workspace, or every open workspace.
-func searchRoots(k pathscope.Kind) []string {
-	if k == pathscope.Current {
-		return currentWorkspaceRoots()
+// defaultScopeOf returns the setting of the current workspace for feature f,
+// or the builtin default of f when there is no workspace.
+func defaultScopeOf(f pathscope.Feature) func() pathscope.Kind {
+	return func() pathscope.Kind {
+		if w := workspace.Current(); w != nil {
+			return w.Scope(f)
+		}
+		var none pathscope.Settings
+		return none.For(f)
 	}
-	var dirs []string
-	for _, w := range workspace.All() {
-		dirs = append(dirs, w.Directories...)
-	}
-	return dirs
-}
-
-// searchDefaultScope is the PathScope setting of the current workspace for
-// the search.
-func searchDefaultScope() pathscope.Kind {
-	if w := workspace.Current(); w != nil {
-		return w.Scope(pathscope.FeatureSearch)
-	}
-	return pathscope.Current
 }
 
 // Implements LeafType interface

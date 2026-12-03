@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/ge-editor/gecore/pathscope"
 )
 
 // maxFlatEntries bounds the whole-workspace file list used while filtering.
@@ -25,7 +27,10 @@ type fileEntry struct {
 // under the roots (relative paths), so a file in a closed directory can be
 // found by typing part of its path.
 type FileMode struct {
-	roots  func() []string
+	// roots gives the directories of a PathScope kind (nil: the current
+	// directory); scope is the kind of this pane (see Scoped).
+	roots  func(pathscope.Kind) []string
+	scope  pathscope.Kind
 	ignore func(name string, isDir bool) bool
 
 	list     List
@@ -47,33 +52,60 @@ func (m *FileMode) SetGitStatus(on bool) {
 	}
 }
 
-// FileModeFactory returns a ModeFactory. roots supplies the directories to list
-// (the current workspace's Directories); when it is nil or returns nothing,
-// the current directory is listed.
-func FileModeFactory(roots func() []string) ModeFactory {
-	return func() Mode { return NewFileMode(roots) }
+// FileModeFactory returns a ModeFactory. roots supplies the directories of a
+// PathScope kind (see workspace.ScopeRoots); defaultScope is the kind a new
+// pane starts with (the setting of the workspace).
+func FileModeFactory(roots func(pathscope.Kind) []string, defaultScope func() pathscope.Kind) ModeFactory {
+	return func() Mode { return NewFileMode(roots, defaultScope) }
 }
 
-func NewFileMode(roots func() []string) *FileMode {
+// NewFileMode makes a file mode. When roots is nil the current directory is
+// listed; defaultScope may be nil (Current).
+func NewFileMode(roots func(pathscope.Kind) []string, defaultScope func() pathscope.Kind) *FileMode {
 	return &FileMode{
 		roots:    roots,
+		scope:    initialScope(defaultScope),
 		ignore:   defaultIgnore,
 		expanded: map[string]bool{},
 		seeded:   map[string]bool{},
 	}
 }
 
-// defaultIgnore hides version-control and dependency directories.
-// (To be replaced by the workspace PathFilter.)
+// initialScope is the kind given by defaultScope, or Current.
+func initialScope(defaultScope func() pathscope.Kind) pathscope.Kind {
+	if defaultScope != nil {
+		if k := defaultScope(); k.Valid() {
+			return k
+		}
+	}
+	return pathscope.Current
+}
+
+var _ Scoped = (*FileMode)(nil)
+
+// Scope is the PathScope of the listed directories (see Scoped).
+func (m *FileMode) Scope() pathscope.Kind { return m.scope }
+
+// SetScope changes the PathScope; the next Reload lists its directories.
+func (m *FileMode) SetScope(k pathscope.Kind) {
+	if k.Valid() {
+		m.scope = k
+	}
+}
+
+// Label is the mode name with its scope, for the mode line.
+func (m *FileMode) Label() string { return "Files:" + string(m.scope) }
+
+// defaultIgnore hides version-control and dependency directories, plus backup
+// files. (To be replaced by the workspace PathFilter.)
 func defaultIgnore(name string, isDir bool) bool {
-	if !isDir {
-		return false
+	if isDir {
+		switch name {
+		case ".git", ".hg", ".svn", "node_modules":
+			return true
+		}
 	}
-	switch name {
-	case ".git", ".hg", ".svn", "node_modules":
-		return true
-	}
-	return false
+	return !isDir && backupFilePattern.MatchString(name)
 }
 
 func (m *FileMode) Name() string { return "Files" }
@@ -88,7 +120,7 @@ func (m *FileMode) Reload() error {
 	}
 	if len(m.rootDirs()) == 0 {
 		m.list.SetItems(nil)
-		return errors.New("explorer: no directory to list")
+		return errors.New("explorer: no directory in the scope " + string(m.scope))
 	}
 	m.refill()
 	return nil
@@ -128,16 +160,17 @@ func (m *FileMode) refill() {
 	m.list.SetItems(m.treeItems())
 }
 
-// rootDirs returns the absolute, cleaned, de-duplicated roots.
+// rootDirs returns the absolute, cleaned, de-duplicated roots of the scope.
+// It may be empty (Workspaces when only the default workspace is open). A
+// workspace without directories gives the working directory itself (see
+// workspace.ScopeRoots); without roots at all the current directory is
+// listed.
 func (m *FileMode) rootDirs() []string {
 	var dirs []string
 	if m.roots != nil {
-		dirs = m.roots()
-	}
-	if len(dirs) == 0 {
-		if wd, err := os.Getwd(); err == nil {
-			dirs = []string{wd}
-		}
+		dirs = m.roots(m.scope)
+	} else if wd, err := os.Getwd(); err == nil {
+		dirs = []string{wd}
 	}
 	seen := map[string]bool{}
 	out := make([]string, 0, len(dirs))

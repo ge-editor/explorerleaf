@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/ge-editor/gecore/pathscope"
 )
 
 func writeFile(t *testing.T, path string) {
@@ -56,7 +58,7 @@ func equal(a, b []string) bool {
 }
 
 func newTestMode(root string) *FileMode {
-	return NewFileMode(func() []string { return []string{root} })
+	return NewFileMode(fixedRoots(root), nil)
 }
 
 func TestFileModeTree(t *testing.T) {
@@ -174,7 +176,7 @@ func TestFileModeMultipleRoots(t *testing.T) {
 	r2 := t.TempDir()
 	writeFile(t, filepath.Join(r2, "z.go"))
 
-	m := NewFileMode(func() []string { return []string{r1, r2, r1} }) // r1 twice
+	m := NewFileMode(fixedRoots(r1, r2, r1), nil) // r1 twice
 	_ = m.Reload()
 	want := []string{r1, "pkg", "a.go", "b.txt", r2, "z.go"}
 	if got := texts(m.List()); !equal(got, want) {
@@ -192,7 +194,7 @@ func TestFileModeNoRootsFallsBackToCwd(t *testing.T) {
 	root := newTestRoot(t)
 	t.Chdir(root)
 
-	m := NewFileMode(nil)
+	m := NewFileMode(nil, nil)
 	if err := m.Reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -245,5 +247,50 @@ func TestFileModeShowsHomeAsTilde(t *testing.T) {
 	}
 	if first.Text != root || first.Key != root {
 		t.Errorf("the item changed: text %q key %q", first.Text, first.Key)
+	}
+}
+
+// fixedRoots gives dirs whatever the scope is.
+func fixedRoots(dirs ...string) func(pathscope.Kind) []string {
+	return func(pathscope.Kind) []string { return dirs }
+}
+
+func TestFileModeScope(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(a, "x.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	roots := func(k pathscope.Kind) []string {
+		switch k {
+		case pathscope.Current:
+			return []string{a}
+		case pathscope.Workspaces:
+			return nil // only the default workspace is open
+		}
+		return []string{a, b}
+	}
+	m := NewFileMode(roots, func() pathscope.Kind { return pathscope.All })
+	if m.Scope() != pathscope.All || m.Label() != "Files:all" {
+		t.Fatalf("initial scope = %q, label %q", m.Scope(), m.Label())
+	}
+	if err := m.Reload(); err != nil || len(m.rootDirs()) != 2 {
+		t.Fatalf("all: err %v, roots %v", err, m.rootDirs())
+	}
+
+	m.SetScope(pathscope.Current)
+	if err := m.Reload(); err != nil || len(m.rootDirs()) != 1 {
+		t.Fatalf("current: err %v, roots %v", err, m.rootDirs())
+	}
+
+	// No directory in the scope: nothing is listed (not the working
+	// directory), and the error says why.
+	m.SetScope(pathscope.Workspaces)
+	if err := m.Reload(); err == nil || len(m.List().items) != 0 {
+		t.Fatalf("workspaces: err %v, items %d", err, len(m.List().items))
+	}
+
+	m.SetScope("bogus") // ignored
+	if m.Scope() != pathscope.Workspaces {
+		t.Fatal("an invalid kind must be ignored")
 	}
 }

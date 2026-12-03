@@ -334,3 +334,10 @@ func TestSearchScopeRoots(t *testing.T) {
 		t.Fatalf("rows = %q", rows)
 	}
 }
+
+func TestSearchNoDirectoryInScope(t *testing.T) {
+	m := NewSearchMode(func(pathscope.Kind) []string { return nil }, nil)
+	if _, err := m.Prepare(SearchOptions{Text: "x"}); err == nil {
+		t.Fatal("a scope without directories must not search (it searched the working directory)")
+	}
+}

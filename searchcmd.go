@@ -14,7 +14,9 @@ import (
 // Ex commands of the search mode (ESC x). The search itself is typed in the
 // search form of the host (C-s, see ge/explorer_search_form.go).
 //
-//	explorer-search-scope KIND      current | workspaces | all: which directories (this pane)
+//	explorer-scope KIND             current | workspaces | all: the directories of the
+//	                                current mode (Files or Search), this pane only
+//	explorer-search-scope KIND      the same for the Search mode, whatever mode is shown
 //	explorer-replace TEXT           replace every match in the result
 //	explorer-replace-file TEXT      replace the matches in the file of the selected row
 //	explorer-replace-line TEXT      replace the matches of the selected line
@@ -77,6 +79,18 @@ func (e *ExplorerLeaf) searchCommands() []excommand.ExCommand {
 
 	return []excommand.ExCommand{
 		&command{
+			name: "explorer-scope",
+			desc: "Set the directories of the explorer mode shown (Files or Search): current, workspaces or all (this pane only).",
+			run: func(ctx context.Context, args []string) (bool, error) {
+				sm, ok := e.Mode().(Scoped)
+				if !ok {
+					return true, errors.New("explorer: this mode has no scope")
+				}
+				return true, e.setScope(sm, argText(args, "explorer-scope"))
+			},
+			complete: completeScope,
+		},
+		&command{
 			name: "explorer-search-scope",
 			desc: "Set which directories are searched: current, workspaces or all (this pane only).",
 			run: func(ctx context.Context, args []string) (bool, error) {
@@ -84,26 +98,45 @@ func (e *ExplorerLeaf) searchCommands() []excommand.ExCommand {
 				if sm == nil {
 					return true, errors.New("explorer: no Search mode")
 				}
-				k, err := pathscope.ParseKind(argText(args, "explorer-search-scope"))
-				if err != nil {
-					return true, err
-				}
-				sm.SetScope(k)
-				gecore.Echo.AddText("search scope: " + k.String() + " (search again)")
-				return true, nil
+				return true, e.setScope(sm, argText(args, "explorer-search-scope"))
 			},
-			complete: func(input string) []string {
-				var out []string
-				for _, k := range pathscope.Kinds() {
-					if strings.HasPrefix(string(k), strings.ToLower(input)) {
-						out = append(out, string(k))
-					}
-				}
-				return out
-			},
+			complete: completeScope,
 		},
 		replace("explorer-replace", "all", "Replace every match of the search result with TEXT."),
 		replace("explorer-replace-file", "file", "Replace the matches in the file of the selected row with TEXT."),
 		replace("explorer-replace-line", "line", "Replace the matches of the selected line with TEXT."),
 	}
+}
+
+// setScope sets the scope of a mode of this pane to the kind named text, and
+// lists the directories of the new scope (a file list) or says that the next
+// search uses them.
+func (e *ExplorerLeaf) setScope(m Scoped, text string) error {
+	k, err := pathscope.ParseKind(text)
+	if err != nil {
+		return err
+	}
+	m.SetScope(k)
+	if _, isSearch := m.(*SearchMode); isSearch {
+		gecore.Echo.AddText("search scope: " + k.String() + " (search again)")
+		return nil
+	}
+	gecore.Echo.AddText("scope: " + k.String())
+	if cur, ok := e.Mode().(Scoped); ok && cur == m {
+		e.Reload()
+	} else {
+		e.needReload = true
+	}
+	return nil
+}
+
+// completeScope completes a scope name.
+func completeScope(input string) []string {
+	var out []string
+	for _, k := range pathscope.Kinds() {
+		if strings.HasPrefix(string(k), strings.ToLower(strings.TrimSpace(input))) {
+			out = append(out, string(k))
+		}
+	}
+	return out
 }

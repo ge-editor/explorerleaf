@@ -1,6 +1,9 @@
 package explorerleaf
 
-import "github.com/ge-editor/gecore/tree"
+import (
+	"github.com/ge-editor/gecore/pathscope"
+	"github.com/ge-editor/gecore/tree"
+)
 
 // Target is a place a mode asks the host to open. It is the shared
 // tree.OpenRequest (Path, Line, Col), so a mode that knows a position (Mark,
@@ -48,6 +51,17 @@ type Folder interface {
 	// the row the cursor should be on afterwards ("" keeps it). Folding a
 	// row that is folded already, or a leaf row, goes to the parent row.
 	Fold(it Item, fold bool) (key string)
+}
+
+// Scoped is a Mode whose directories follow a PathScope (the file list, the
+// search). The scope belongs to the pane: a new pane starts from the setting
+// of the workspace, and changing it does not change the setting.
+type Scoped interface {
+	Scope() pathscope.Kind
+	// SetScope changes the scope; an invalid kind is ignored. The mode
+	// lists (or searches) the directories of the new scope from its next
+	// Reload (or search) on.
+	SetScope(pathscope.Kind)
 }
 
 // Replacer is a Mode that can replace what its rows show in the files.
