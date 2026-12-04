@@ -27,6 +27,9 @@ type Item struct {
 	// letter). BadgeColor is its color; the default color when zero.
 	Badge      string
 	BadgeColor tcell.Color
+	// Color is the color of the text (a file ignored by git); the default
+	// color when zero.
+	Color tcell.Color
 }
 
 func (it Item) display() string {

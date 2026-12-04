@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+
+	"github.com/ge-editor/theme"
 )
 
 // Git status marks of the file list, as VS Code shows them:
@@ -18,6 +20,10 @@ import (
 //	U untracked  ! conflict
 //
 // A directory shows "*" in the color of the strongest status below it.
+//
+// The files and directories that git ignores (.gitignore, .git/info/exclude,
+// core.excludesFile) are drawn in theme.ColorExplorerGitIgnored, and so is
+// everything under an ignored directory.
 
 const gitCommandLimit = 3 * time.Second
 
@@ -73,14 +79,39 @@ type gitRootStatus struct {
 	root  string
 	files map[string]byte
 	dirs  map[string]byte
+
+	// ignored are the ignored files and directories (directories without
+	// the "/" of git); what is under an ignored directory is ignored too.
+	// allIgnored: the listed directory itself is in an ignored directory.
+	ignored    map[string]bool
+	allIgnored bool
+}
+
+// isIgnored reports whether rel (slash separated, relative to the listed
+// directory; "" for itself) is ignored by git, or is under an ignored
+// directory.
+func (r *gitRootStatus) isIgnored(rel string) bool {
+	if r.allIgnored {
+		return true
+	}
+	if len(r.ignored) == 0 {
+		return false
+	}
+	for p := rel; p != ""; p = parentSlash(p) {
+		if r.ignored[p] {
+			return true
+		}
+	}
+	return false
 }
 
 // gitStatuses is the status of all listed directories. A nil value means no
 // marks.
 type gitStatuses []*gitRootStatus
 
-// of returns the status mark of path, or 0.
-func (g gitStatuses) of(path string, isDir bool) byte {
+// find returns the status of the listed directory that path is in, and
+// path relative to it (slash separated; "" for the directory itself).
+func (g gitStatuses) find(path string) (*gitRootStatus, string) {
 	for _, r := range g {
 		rel, err := filepath.Rel(r.root, path)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -90,16 +121,34 @@ func (g gitStatuses) of(path string, isDir bool) byte {
 		if rel == "." {
 			rel = ""
 		}
-		if isDir {
-			return r.dirs[rel]
-		}
-		return r.files[rel]
+		return r, rel
 	}
-	return 0
+	return nil, ""
 }
 
-// mark fills the badge of an item.
+// of returns the status mark of path, or 0.
+func (g gitStatuses) of(path string, isDir bool) byte {
+	r, rel := g.find(path)
+	if r == nil {
+		return 0
+	}
+	if isDir {
+		return r.dirs[rel]
+	}
+	return r.files[rel]
+}
+
+// ignored reports whether git ignores path.
+func (g gitStatuses) ignored(path string) bool {
+	r, rel := g.find(path)
+	return r != nil && r.isIgnored(rel)
+}
+
+// mark fills the badge of an item, and its color when git ignores it.
 func (g gitStatuses) mark(it *Item, path string, isDir bool) {
+	if g.ignored(path) {
+		it.Color = theme.ColorExplorerGitIgnored
+	}
 	c := g.of(path, isDir)
 	if c == 0 {
 		return
@@ -144,9 +193,15 @@ func loadGitRootStatus(root string) *gitRootStatus {
 		return nil
 	}
 	topDir := strings.TrimRight(string(top), "\r\n")
-	out, err := gitRun(topDir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	// --ignored=matching lists an ignored directory, not what is in it
+	// (node_modules stays one line). A git older than 2.16 does not know it:
+	// the status is then read without the ignored files.
+	out, err := gitRun(topDir, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching")
 	if err != nil {
-		return nil
+		out, err = gitRun(topDir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+		if err != nil {
+			return nil
+		}
 	}
 
 	// Paths of git are relative to the top of the repository, and the real
@@ -162,7 +217,7 @@ func loadGitRootStatus(root string) *gitRootStatus {
 // topDir is the top of the repository, realRoot the listed directory without
 // symbolic links, and root the listed directory as it is shown.
 func parseGitStatus(out []byte, topDir, realRoot, root string) *gitRootStatus {
-	st := &gitRootStatus{root: root, files: map[string]byte{}, dirs: map[string]byte{}}
+	st := &gitRootStatus{root: root, files: map[string]byte{}, dirs: map[string]byte{}, ignored: map[string]bool{}}
 
 	fields := strings.Split(string(out), "\x00")
 	for i := 0; i < len(fields); i++ {
@@ -173,6 +228,10 @@ func parseGitStatus(out []byte, topDir, realRoot, root string) *gitRootStatus {
 		x, y, path := f[0], f[1], f[3:]
 		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
 			i++ // the next field is the old name
+		}
+		if x == '!' && y == '!' {
+			st.addIgnored(path, topDir, realRoot)
+			continue
 		}
 		c := gitStatusLetter(x, y)
 		if c == 0 {
@@ -195,6 +254,30 @@ func parseGitStatus(out []byte, topDir, realRoot, root string) *gitRootStatus {
 		}
 	}
 	return st
+}
+
+// addIgnored records an ignored path of git ("dir/" for a directory),
+// relative to the top of the repository.
+func (st *gitRootStatus) addIgnored(path, topDir, realRoot string) {
+	path = strings.TrimSuffix(path, "/")
+	abs := filepath.Join(topDir, filepath.FromSlash(path))
+	rel, err := filepath.Rel(realRoot, abs)
+	if err != nil {
+		return
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		// Outside: the listed directory may be under it.
+		if in, err := filepath.Rel(abs, realRoot); err == nil &&
+			in != ".." && !strings.HasPrefix(in, ".."+string(filepath.Separator)) {
+			st.allIgnored = true
+		}
+		return
+	}
+	if rel = filepath.ToSlash(rel); rel == "." {
+		st.allIgnored = true
+		return
+	}
+	st.ignored[rel] = true
 }
 
 // parentSlash returns the directory part of a slash separated path ("" for

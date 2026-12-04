@@ -55,6 +55,13 @@ with `git status` whenever the list is reloaded (`Ctrl+L`, or when the pane
 gets the focus again). A directory outside a repository, or a machine without
 git, shows no marks. `FileMode.SetGitStatus(false)` turns them off.
 
+The files and directories that git ignores (`.gitignore`,
+`.git/info/exclude`, `core.excludesFile`), and everything under an ignored
+directory, are drawn in gray (`theme.ColorExplorerGitIgnored`). They are read
+with the marks (`git status --ignored=matching`, which lists an ignored
+directory such as `node_modules/` as one entry; with a git older than 2.16
+nothing is grayed).
+
 ## Search mode (full text search and replace)
 
 `C-s` in the explorer opens the search form in the minibuffer (the form of

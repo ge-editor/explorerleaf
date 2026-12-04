@@ -82,6 +82,9 @@ type SearchResult struct {
 	cut  bool // the result was cut by a limit
 }
 
+// Options are the conditions the result was searched with.
+func (r *SearchResult) Options() SearchOptions { return r.opts }
+
 // Lines is the number of matching lines.
 func (r *SearchResult) Lines() int { return len(r.hits) }
 

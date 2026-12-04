@@ -366,13 +366,17 @@ func (e *ExplorerLeaf) Draw(ctx context.Context) bool {
 		if i == selected {
 			st = style.Background(theme.ColorCursorLineBackground)
 		}
+		nst := st // the name
+		if it.Color != tcell.ColorDefault {
+			nst = st.Foreground(it.Color)
+		}
 		if it.Badge == "" || a.Width < 6 {
-			e.screen.DrawString(a.X, a.Y+i, a.Width, it.display(), st)
+			e.screen.DrawString(a.X, a.Y+i, a.Width, it.display(), nst)
 			continue
 		}
 		// The mark is at the right end; the name is cut before it.
 		bw := len(it.Badge)
-		e.screen.DrawString(a.X, a.Y+i, a.Width-bw-2, it.display(), st)
+		e.screen.DrawString(a.X, a.Y+i, a.Width-bw-2, it.display(), nst)
 		bst := st
 		if it.BadgeColor != tcell.ColorDefault {
 			bst = st.Foreground(it.BadgeColor)

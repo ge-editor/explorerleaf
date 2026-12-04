@@ -1,6 +1,11 @@
 package explorerleaf
 
-import "testing"
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
 
 func TestParseGitStatus(t *testing.T) {
 	// M  staged modify, " M" worktree modify, ?? untracked, A  added,
@@ -77,5 +82,97 @@ func TestGitMarkItem(t *testing.T) {
 	g.mark(&none, "/r/clean.go", false)
 	if none.Badge != "" {
 		t.Fatalf("clean file has badge %q", none.Badge)
+	}
+}
+
+func TestParseGitStatusIgnored(t *testing.T) {
+	out := []byte("!! ignored.log\x00" +
+		"!! build/\x00" +
+		"!! pkg/cache/\x00" +
+		" M pkg/a.go\x00")
+	st := parseGitStatus(out, "/repo", "/repo", "/repo")
+	g := gitStatuses{st}
+
+	for _, p := range []string{"/repo/ignored.log", "/repo/build", "/repo/build/x.o", "/repo/build/sub/y", "/repo/pkg/cache/z"} {
+		if !g.ignored(p) {
+			t.Errorf("%s is not ignored", p)
+		}
+	}
+	for _, p := range []string{"/repo/pkg", "/repo/pkg/a.go", "/repo/buildx", "/repo/ignored.log2", "/other/build"} {
+		if g.ignored(p) {
+			t.Errorf("%s is ignored", p)
+		}
+	}
+	if len(st.files) != 1 {
+		t.Errorf("an ignored path has a mark: %v", st.files)
+	}
+
+	var it Item
+	g.mark(&it, "/repo/build/x.o", false)
+	if it.Color == 0 || it.Badge != "" {
+		t.Errorf("mark of an ignored file: %+v", it)
+	}
+
+	// The listed directory is in an ignored directory (or is one).
+	st = parseGitStatus([]byte("!! build/\x00"), "/repo", "/repo/build/out", "/repo/build/out")
+	if !(gitStatuses{st}).ignored("/repo/build/out/a") {
+		t.Error("under an ignored listed directory")
+	}
+	st = parseGitStatus([]byte("!! build/\x00"), "/repo", "/repo/build", "/repo/build")
+	if !(gitStatuses{st}).ignored("/repo/build/a") {
+		t.Error("in an ignored listed directory")
+	}
+	st = parseGitStatus([]byte("!! build/\x00"), "/repo", "/repo/src", "/repo/src")
+	if (gitStatuses{st}).ignored("/repo/src/a") {
+		t.Error("a sibling of an ignored directory")
+	}
+}
+
+func TestLoadGitRootStatusIgnored(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	dir := t.TempDir()
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run("init", "-q")
+	write := func(rel, text string) {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		os.MkdirAll(filepath.Dir(p), 0o755)
+		os.WriteFile(p, []byte(text), 0o644)
+	}
+	write(".gitignore", "*.log\nnode_modules/\n")
+	write("a.go", "package a\n")
+	write("debug.log", "x\n")
+	write("node_modules/m/index.js", "x\n")
+	write("src/b.log", "x\n")
+
+	st := loadGitRootStatus(dir)
+	if st == nil {
+		t.Fatal("no status")
+	}
+	g := gitStatuses{st}
+	for _, rel := range []string{"debug.log", "node_modules", "node_modules/m/index.js", "src/b.log"} {
+		if !g.ignored(filepath.Join(dir, filepath.FromSlash(rel))) {
+			t.Errorf("%s is not ignored (%v)", rel, st.ignored)
+		}
+	}
+	for _, rel := range []string{"a.go", "src", ".gitignore"} {
+		if g.ignored(filepath.Join(dir, filepath.FromSlash(rel))) {
+			t.Errorf("%s is ignored", rel)
+		}
+	}
+	if st.files["a.go"] != 'U' {
+		t.Errorf("a.go = %q", st.files["a.go"])
 	}
 }
