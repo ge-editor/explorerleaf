@@ -166,7 +166,11 @@ func gitRun(dir string, args ...string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0") // do not touch the index
+	cmd.Env = append(os.Environ(),
+		"GIT_OPTIONAL_LOCKS=0",  // do not touch the index
+		"GIT_TERMINAL_PROMPT=0", // never ask for a password: fail
+	)
+	detachFromTerminal(cmd) // not in the terminal of ge
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
