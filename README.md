@@ -23,6 +23,35 @@ scope of the mode shown (this pane only); the workspace setting is the
 - Directories are shown before files and can be expanded or collapsed.
 - Typing filters the list. While a filter is active, files under the roots are
   searched even inside collapsed directories.
+- A term that starts with `|` selects the rows by an attribute instead of by
+  the path. Terms are combined with AND; names separated by `,` in one term
+  with OR. An unknown name is ignored and shown in the mode line
+  (`unknown: |modifed`). While an attribute term is typed, the echo line
+  describes the attributes: all of them after `|`, then those that the typed
+  name leaves (`AttrHelper`).
+
+  | Term | Rows |
+  |---|---|
+  | `\|modified` `\|m` | git: modified |
+  | `\|added` `\|a` | git: added |
+  | `\|untracked` `\|u` | git: untracked |
+  | `\|renamed` `\|r` | git: renamed |
+  | `\|conflict` `\|c` | git: conflict |
+  | `\|changed` `\|g` | any git status |
+  | `\|deleted` | git: deleted (not on disk; listed for attribute terms only) |
+  | `\|staged` `\|s` | git: a change in the index |
+  | `\|unstaged` | git: a change in the work tree (untracked too) |
+  | `\|ignored` | ignored by git |
+  | `\|file` | files |
+  | `\|dir` | directories (listed for this term only) |
+
+  `|m,u` is modified or untracked; `ui |changed` the files with a git status
+  whose path has `ui`; `|dir |changed` the directories with a change below.
+
+  The host adds attributes with `RegisterFileAttr`. ge adds `|open` `|o`
+  (the files open in a buffer), `|dirty` `|d` (with unsaved changes),
+  `|marked` (with a Mark), `|errors` `|e` and `|warnings` `|w` (open files
+  with a diagnostic of the language server).
 - `.git`, `.hg`, `.svn`, and `node_modules` directories are skipped.
 - Activating a file sends a `tree.OpenRequest` with
   `tree.DispatchLeafRequest` to the registered `editorleaf` type. The editor

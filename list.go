@@ -48,6 +48,12 @@ type List struct {
 	view   []int
 	filter string
 	terms  []string
+	// attrs are the attribute terms of the filter ("|modified", "|m,u"):
+	// every group must match, a group matches when one of its names does.
+	// Only names attrFilter knows; unknown are the others, for display.
+	attrs      [][]string
+	unknown    []string
+	attrFilter AttrFilter
 	// cursor and top are indexes into view.
 	cursor int
 	top    int
@@ -77,8 +83,72 @@ func (l *List) SetItems(items []Item) {
 	l.clamp()
 }
 
+// AttrFilter is what a mode gives the List for the attribute terms of the
+// filter: a term that starts with "|" ("|modified") is an attribute of the
+// rows instead of a text, and names separated by "," in one term are
+// alternatives ("|modified,untracked").
+type AttrFilter interface {
+	// KnownAttr reports whether name (lower case, without "|") is an
+	// attribute of the mode.
+	KnownAttr(name string) bool
+	// MatchAttrs reports whether it passes groups: every group, a group
+	// when one of its names matches. groups hold known names only and
+	// may be empty (no attribute term): then it decides whether the row is
+	// shown by the text alone.
+	MatchAttrs(it Item, groups [][]string) bool
+}
+
+// AttrHelper is implemented by a mode whose AttrFilter can describe its
+// attributes: the explorer shows AttrHelp in the echo line while an
+// attribute term is typed.
+type AttrHelper interface {
+	// AttrHelp describes the attributes that start with prefix (the name
+	// being typed after "|" or ",", lower case; "" for all) in one line.
+	AttrHelp(prefix string) string
+}
+
+// SetAttrFilter sets the AttrFilter of the mode (nil: no attributes, every
+// "|" term is unknown and ignored).
+func (l *List) SetAttrFilter(f AttrFilter) {
+	l.attrFilter = f
+	l.parseFilter()
+	l.rebuild()
+	l.clamp()
+}
+
+// UnknownAttrs are the attribute names of the filter that the mode does not
+// know ("|modifed"): they are ignored, and shown so that the typing error is
+// seen.
+func (l *List) UnknownAttrs() []string { return l.unknown }
+
+// parseFilter splits the filter into text terms and attribute groups.
+func (l *List) parseFilter() {
+	l.terms, l.attrs, l.unknown = nil, nil, nil
+	for _, f := range strings.Fields(strings.ToLower(l.filter)) {
+		if !strings.HasPrefix(f, "|") {
+			l.terms = append(l.terms, f)
+			continue
+		}
+		var group []string
+		for _, name := range strings.Split(f[1:], ",") {
+			switch {
+			case name == "":
+				// "|" or "|m," while typing
+			case l.attrFilter != nil && l.attrFilter.KnownAttr(name):
+				group = append(group, name)
+			default:
+				l.unknown = append(l.unknown, name)
+			}
+		}
+		if len(group) > 0 {
+			l.attrs = append(l.attrs, group)
+		}
+	}
+}
+
 // SetFilter sets the filter text. Space separated terms must all appear in
-// Item.Text (case-insensitive). A non-empty filter moves the cursor to the
+// Item.Text (case-insensitive); terms that start with "|" are attributes of
+// the rows (see AttrFilter). A non-empty filter moves the cursor to the
 // first match; clearing it keeps the selected row when it is still shown.
 func (l *List) SetFilter(s string) {
 	if s == l.filter {
@@ -90,7 +160,7 @@ func (l *List) SetFilter(s string) {
 	}
 
 	l.filter = s
-	l.terms = strings.Fields(strings.ToLower(s))
+	l.parseFilter()
 	l.rebuild()
 
 	l.cursor = 0
@@ -207,6 +277,9 @@ func (l *List) rebuild() {
 }
 
 func (l *List) matches(it Item) bool {
+	if l.attrFilter != nil && l.filter != "" && !l.attrFilter.MatchAttrs(it, l.attrs) {
+		return false
+	}
 	if len(l.terms) == 0 {
 		return true
 	}

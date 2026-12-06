@@ -18,6 +18,9 @@ const maxFlatEntries = 50000
 type fileEntry struct {
 	Path  string
 	IsDir bool
+	// Deleted is a file that git shows as deleted and that is not on disk:
+	// it is listed for the attribute terms only ("|deleted").
+	Deleted bool
 }
 
 // FileMode lists the files under the workspace directories.
@@ -25,7 +28,8 @@ type fileEntry struct {
 // Without a filter it is a tree: the roots are shown expanded and every
 // directory opens or closes with Enter. With a filter it lists every file
 // under the roots (relative paths), so a file in a closed directory can be
-// found by typing part of its path.
+// found by typing part of its path. Attribute terms ("|modified", "|dir")
+// select the rows by their git status and kind (see filemode_attrs.go).
 type FileMode struct {
 	// roots gives the directories of a PathScope kind (nil: the current
 	// directory); scope is the kind of this pane (see Scoped).
@@ -62,13 +66,15 @@ func FileModeFactory(roots func(pathscope.Kind) []string, defaultScope func() pa
 // NewFileMode makes a file mode. When roots is nil the current directory is
 // listed; defaultScope may be nil (Current).
 func NewFileMode(roots func(pathscope.Kind) []string, defaultScope func() pathscope.Kind) *FileMode {
-	return &FileMode{
+	m := &FileMode{
 		roots:    roots,
 		scope:    initialScope(defaultScope),
 		ignore:   defaultIgnore,
 		expanded: map[string]bool{},
 		seeded:   map[string]bool{},
 	}
+	m.list.SetAttrFilter(m) // "|modified" ... (see filemode_attrs.go)
+	return m
 }
 
 // initialScope is the kind given by defaultScope, or Current.
@@ -139,6 +145,9 @@ func (m *FileMode) Activate(it Item) Activation {
 	fe, ok := it.Data.(fileEntry)
 	if !ok {
 		return Activation{}
+	}
+	if fe.Deleted {
+		return Activation{Message: "Deleted (git restore brings it back): " + fe.Path}
 	}
 	if fe.IsDir {
 		m.expanded[fe.Path] = !m.expanded[fe.Path]
@@ -305,9 +314,6 @@ func (m *FileMode) flatItems() []Item {
 				}
 				return nil
 			}
-			if isDir {
-				return nil
-			}
 			if len(items) >= maxFlatEntries {
 				return fs.SkipAll
 			}
@@ -319,17 +325,22 @@ func (m *FileMode) flatItems() []Item {
 			if len(roots) > 1 {
 				text = filepath.Base(root) + "/" + text
 			}
+			// Directories are listed for "|dir" only (MatchAttrs hides
+			// them otherwise); their text ends with "/".
+			if isDir {
+				text += "/"
+			}
 			it := Item{
 				Key:  p,
 				Text: text,
-				Data: fileEntry{Path: p},
+				Data: fileEntry{Path: p, IsDir: isDir},
 			}
-			m.git.mark(&it, p, false)
+			m.git.mark(&it, p, isDir)
 			items = append(items, it)
 			return nil
 		})
 	}
-	return items
+	return m.appendDeleted(items, roots)
 }
 
 // entryIsDir reports whether e is a directory, following symbolic links.
@@ -343,4 +354,34 @@ func entryIsDir(full string, e fs.DirEntry) bool {
 		}
 	}
 	return false
+}
+
+// appendDeleted adds the files that git shows as deleted and that are not on
+// disk (fileEntry.Deleted): MatchAttrs shows them for attribute terms only.
+func (m *FileMode) appendDeleted(items []Item, roots []string) []Item {
+	for _, d := range m.git.deleted() {
+		if len(items) >= maxFlatEntries {
+			break
+		}
+		p := filepath.Join(d.root, filepath.FromSlash(d.rel))
+		if _, err := os.Lstat(p); err == nil {
+			continue // deleted in the index only: still listed as a file
+		}
+		if m.ignore != nil && m.ignore(filepath.Base(p), false) {
+			continue
+		}
+		text := d.rel
+		if len(roots) > 1 {
+			text = filepath.Base(d.root) + "/" + text
+		}
+		it := Item{
+			Key:     p,
+			Text:    text,
+			Display: text + "  (deleted)",
+			Data:    fileEntry{Path: p, Deleted: true},
+		}
+		m.git.mark(&it, p, false)
+		items = append(items, it)
+	}
+	return items
 }

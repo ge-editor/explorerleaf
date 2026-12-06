@@ -255,7 +255,45 @@ func (e *ExplorerLeaf) run(act Activation) {
 func (e *ExplorerLeaf) InsertFilter(s string) {
 	if m := e.Mode(); m != nil {
 		m.SetFilter(m.List().Filter() + s)
+		echoAttrHelp(m)
 	}
+}
+
+// echoAttrHelp shows the help of the attributes in the echo line while the
+// last term of the filter is an attribute term being typed ("|", "|mo",
+// "|m,"), when the mode has one (AttrHelper).
+func echoAttrHelp(m Mode) {
+	h, ok := m.(AttrHelper)
+	if !ok {
+		return
+	}
+	prefix, ok := attrPrefix(m.List().Filter())
+	if !ok {
+		return
+	}
+	gecore.Echo.AddText(h.AttrHelp(prefix))
+}
+
+// attrPrefix returns the attribute name being typed at the end of filter:
+// the text after the "|" (or the last ",") of the last term, lower case. ok
+// is false when the last term is not an attribute term, or a space ends the
+// filter (the term is done).
+func attrPrefix(filter string) (prefix string, ok bool) {
+	if filter == "" || strings.HasSuffix(filter, " ") {
+		return "", false
+	}
+	term := filter
+	if i := strings.LastIndexByte(filter, ' '); i >= 0 {
+		term = filter[i+1:]
+	}
+	if !strings.HasPrefix(term, "|") {
+		return "", false
+	}
+	name := term[1:]
+	if i := strings.LastIndexByte(name, ','); i >= 0 {
+		name = name[i+1:]
+	}
+	return strings.ToLower(name), true
 }
 
 func (e *ExplorerLeaf) BackspaceFilter() {
@@ -268,6 +306,7 @@ func (e *ExplorerLeaf) BackspaceFilter() {
 		return
 	}
 	m.SetFilter(string(r[:len(r)-1]))
+	echoAttrHelp(m)
 }
 
 func (e *ExplorerLeaf) ClearFilter() {
@@ -393,6 +432,9 @@ func (e *ExplorerLeaf) Draw(ctx context.Context) bool {
 	header := " [" + name + "]"
 	if f := l.Filter(); f != "" {
 		header += " " + f + fmt.Sprintf("  (%d/%d)", l.Len(), l.Total())
+		if u := l.UnknownAttrs(); len(u) > 0 {
+			header += "  unknown: |" + strings.Join(u, " |")
+		}
 	}
 	if e.active {
 		style = theme.ColorModeLineActive2

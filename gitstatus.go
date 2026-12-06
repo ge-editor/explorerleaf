@@ -79,6 +79,9 @@ type gitRootStatus struct {
 	root  string
 	files map[string]byte
 	dirs  map[string]byte
+	// xy are the two columns of the porcelain format of the files with a
+	// status: X the index (staged), Y the work tree (not staged).
+	xy map[string][2]byte
 
 	// ignored are the ignored files and directories (directories without
 	// the "/" of git); what is under an ignored directory is ignored too.
@@ -136,6 +139,51 @@ func (g gitStatuses) of(path string, isDir bool) byte {
 		return r.dirs[rel]
 	}
 	return r.files[rel]
+}
+
+// xyOf returns the two columns of the porcelain format of path (a file):
+// X the index, Y the work tree. ok is false when it has no status.
+func (g gitStatuses) xyOf(path string) (xy [2]byte, ok bool) {
+	r, rel := g.find(path)
+	if r == nil {
+		return xy, false
+	}
+	xy, ok = r.xy[rel]
+	return xy, ok
+}
+
+// gitStaged reports whether xy has a change in the index.
+func gitStaged(xy [2]byte) bool {
+	x := xy[0]
+	return x != ' ' && x != '?' && x != '!'
+}
+
+// gitUnstaged reports whether xy has a change in the work tree that is not
+// in the index; an untracked file is one.
+func gitUnstaged(xy [2]byte) bool {
+	y := xy[1]
+	return y != ' ' && y != '!'
+}
+
+// deletedFile is a file that git shows as deleted (D), under a listed
+// directory: root is that directory, rel the path relative to it (slash
+// separated).
+type deletedFile struct {
+	root, rel string
+}
+
+// deleted lists the files with the status D (deleted in the work tree or
+// in the index). Whether they are still on disk is the caller's business.
+func (g gitStatuses) deleted() []deletedFile {
+	var out []deletedFile
+	for _, r := range g {
+		for rel, c := range r.files {
+			if c == 'D' {
+				out = append(out, deletedFile{root: r.root, rel: rel})
+			}
+		}
+	}
+	return out
 }
 
 // ignored reports whether git ignores path.
@@ -221,7 +269,7 @@ func loadGitRootStatus(root string) *gitRootStatus {
 // topDir is the top of the repository, realRoot the listed directory without
 // symbolic links, and root the listed directory as it is shown.
 func parseGitStatus(out []byte, topDir, realRoot, root string) *gitRootStatus {
-	st := &gitRootStatus{root: root, files: map[string]byte{}, dirs: map[string]byte{}, ignored: map[string]bool{}}
+	st := &gitRootStatus{root: root, files: map[string]byte{}, dirs: map[string]byte{}, xy: map[string][2]byte{}, ignored: map[string]bool{}}
 
 	fields := strings.Split(string(out), "\x00")
 	for i := 0; i < len(fields); i++ {
@@ -248,6 +296,7 @@ func parseGitStatus(out []byte, topDir, realRoot, root string) *gitRootStatus {
 		}
 		rel = filepath.ToSlash(rel)
 		st.files[rel] = c
+		st.xy[rel] = [2]byte{x, y}
 		for d := parentSlash(rel); ; d = parentSlash(d) {
 			if gitPriority(c) > gitPriority(st.dirs[d]) {
 				st.dirs[d] = c
