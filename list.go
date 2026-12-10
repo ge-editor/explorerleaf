@@ -192,17 +192,6 @@ func (l *List) Selected() (Item, bool) {
 	return l.items[l.view[l.cursor]], true
 }
 
-// SelectRow puts the cursor on the i-th drawn row (0 is the top row of the
-// last Visible call). It reports whether there is such a row.
-func (l *List) SelectRow(i int) bool {
-	idx := l.top + i
-	if i < 0 || idx >= len(l.view) {
-		return false
-	}
-	l.cursor = idx
-	return true
-}
-
 // SelectKey puts the cursor on the row with the given Key. It reports
 // whether the row is shown.
 func (l *List) SelectKey(key string) bool {

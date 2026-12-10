@@ -48,9 +48,6 @@ type ExplorerLeaf struct {
 
 	modes   []Mode
 	current int
-	// leftDown is true while the left button is held, so that a press is
-	// one click even though the terminal repeats the event while dragging.
-	leftDown bool
 	// modeEntered is called when the pane switches to a mode (see
 	// SetModeEntered).
 	modeEntered func(name string)
@@ -228,7 +225,7 @@ func (e *ExplorerLeaf) activateSelected() {
 	e.run(m.Activate(it))
 }
 
-// run does what a mode asked for on Enter or a click.
+// run does what a mode asked for on Enter.
 func (e *ExplorerLeaf) run(act Activation) {
 	if act.Message != "" {
 		gecore.Echo.AddText(act.Message)
@@ -471,41 +468,6 @@ func (e *ExplorerLeaf) Init() {
 }
 
 func (e *ExplorerLeaf) WillClose() {
-}
-
-func (e *ExplorerLeaf) DispatchMouse(ev tcell.EventMouse) {
-	btn := ev.Buttons()
-	switch {
-	case btn&tcell.WheelDown != 0:
-		e.listOp(func(l *List) { l.Move(3) })
-	case btn&tcell.WheelUp != 0:
-		e.listOp(func(l *List) { l.Move(-3) })
-	case btn&tcell.Button1 != 0:
-		if !e.leftDown {
-			e.leftDown = true
-			e.click(ev.Position())
-		}
-	default:
-		e.leftDown = false
-	}
-}
-
-// click selects the row at (x, y) and activates it, as Enter does: a file
-// is opened in the editor, a directory is expanded or collapsed.
-func (e *ExplorerLeaf) click(x, y int) {
-	a := e.explorerArea
-	if x < a.X || x >= a.X+a.Width || y < a.Y || y >= a.Y+a.Height-1 {
-		return // outside, or on the mode line
-	}
-	m := e.Mode()
-	if m == nil {
-		return
-	}
-	// Draw has set the scroll position; the row is counted from the top.
-	if !m.List().SelectRow(y - a.Y) {
-		return
-	}
-	e.activateSelected()
 }
 
 // --------------------

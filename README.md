@@ -123,8 +123,7 @@ Replace: ...
       12: the line
 ```
 
-  `Enter` on a line opens the file at the match. A click does the same as
-  `Enter`.
+  `Enter` on a line opens the file at the match.
 - The directories searched follow a PathScope (feature `search`, default
   `current`), with the same meaning as in Files mode: `current` is the
   current workspace (the working directory for one without directories),
@@ -146,13 +145,6 @@ Replace: ...
   against the text it has now, shows one line per changed row, and asks
   before it edits, so the form is closed first. The files are edited as
   buffers (not saved); `workspace-edit-undo` takes it back.
-
-## Mouse
-
-A left click on a row selects it and does what `Enter` does: a file is opened
-in the editor, a directory is expanded or collapsed. This needs the mouse
-enabled in the screen (`screen.EnableMouse()`) and `tree.DispatchMouse` called
-for mouse events.
 
 ## Registering the explorer pane
 
