@@ -1,6 +1,8 @@
 package explorerleaf
 
 import (
+	"sync"
+
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/pathscope"
 	"github.com/ge-editor/gecore/screen"
@@ -12,6 +14,7 @@ import (
 type ExplorerKeymapBinder func(root *keychord.RootNode, explorer *ExplorerLeaf)
 
 func NewLeafType(bind ExplorerKeymapBinder) *LeafType {
+	attachOnce.Do(func() { workspace.OnAttach(scopePanesOf) })
 	return &LeafType{
 		name:       "explorerleaf",
 		bindKeymap: bind,
@@ -22,6 +25,27 @@ func NewLeafType(bind ExplorerKeymapBinder) *LeafType {
 	}
 }
 
+var attachOnce sync.Once
+
+// scopePanesOf gives the explorer panes of rt the scopes of w, the workspace
+// rt was just attached to (workspace.OnAttach). A pane takes the kind of the
+// current workspace when it is made (defaultScopeOf), but the panes of a
+// workspace file are made while another workspace is displayed (LoadFile
+// restores the layout, attaches it, and only then switches to it), and so are
+// those of a RootTree made from the menu for another workspace. Here they get
+// the kind of their own workspace.
+func scopePanesOf(w *workspace.Workspace, rt *tree.RootTreeStruct) {
+	if w == nil || rt == nil || rt.Root == nil {
+		return
+	}
+	rt.Root.ForEachLeaf(func(l tree.Leaf) bool {
+		if e, ok := l.(*ExplorerLeaf); ok {
+			e.setScopesFrom(w.Scope)
+		}
+		return true
+	})
+}
+
 // scopeRoots returns the directories of a PathScope kind for the explorer:
 // the one choice of the workspace package (workspace.ScopeRoots), the same
 // as the Mark list and recent-open make.
@@ -29,8 +53,23 @@ func scopeRoots(k pathscope.Kind) []string {
 	return workspace.ScopeRoots(workspace.Current(), k)
 }
 
-// defaultScopeOf returns the setting of the current workspace for feature f,
-// or the builtin default of f when there is no workspace.
+// ApplyScope changes the scope of m (a mode of a pane) to k, and keeps k as the
+// kind of the current workspace for the feature of m until ge quits
+// (Workspace.SetSessionScope): the panes made afterwards start from it. An
+// invalid kind is ignored.
+func ApplyScope(m Scoped, k pathscope.Kind) {
+	if !k.Valid() {
+		return
+	}
+	m.SetScope(k)
+	if w := workspace.Current(); w != nil {
+		w.SetSessionScope(m.ScopeFeature(), k)
+	}
+}
+
+// defaultScopeOf returns the kind of the current workspace for feature f
+// (Workspace.Scope: the one chosen in this run of ge, or the setting), or the
+// builtin default of f when there is no workspace.
 func defaultScopeOf(f pathscope.Feature) func() pathscope.Kind {
 	return func() pathscope.Kind {
 		if w := workspace.Current(); w != nil {
@@ -66,7 +105,7 @@ func (v *LeafType) newExplorer() *ExplorerLeaf {
 		explorer.AddMode(f())
 	}
 
-	// Explorer が生成されたタイミングで keymap を作成してバインドする
+	// Create and bind the keymap when the Explorer is created
 	km := keychord.NewRootNode()
 	if v.bindKeymap != nil {
 		v.bindKeymap(km, explorer)
@@ -119,14 +158,5 @@ func (l *LeafType) CancelManager() *gecore.EventCancelManager {
 }
 
 // DispatchLeafRequest currently handles no requests. It is present to satisfy tree.LeafType.
-func (l *LeafType) DispatchLeafRequest(destination, behavior string, flag tree.OpenerFlag, data any, f func(bool, error)) {}
-
-// MinibufferLeaf は tree に属さない
-// Explorer が生成されたタイミングで keymap をバインドしない
-func NewMinibufferLeaf() *ExplorerLeaf {
-	explorer := newExplorerLeaf()
-	// ed.parentView = nil // tree に属さない leaf
-	explorer.screen = screen.Get()
-
-	return explorer
+func (l *LeafType) DispatchLeafRequest(destination, behavior string, flag tree.OpenerFlag, data any, f func(bool, error)) {
 }

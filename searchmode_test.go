@@ -25,8 +25,8 @@ func newSearchRoot(t *testing.T) (string, *SearchMode) {
 	root := t.TempDir()
 	writeText(t, filepath.Join(root, "a.go"), "package a\nfunc Foo() {}\n// foo and FOO\n")
 	writeText(t, filepath.Join(root, "pkg", "b.txt"), "no match\r\nfoo bar foo\r\n")
-	writeText(t, filepath.Join(root, ".git", "config"), "foo\n") // ignored directory
-	writeText(t, filepath.Join(root, "bin.dat"), "foo\x00foo")   // binary
+	writeText(t, filepath.Join(root, ".git", "config"), "foo\n")  // ignored directory
+	writeText(t, filepath.Join(root, "bin.dat"), "foo\x00foo")    // binary
 	writeText(t, filepath.Join(root, "sjis.txt"), "foo \x82\xa0") // not UTF-8
 	m := NewSearchMode(func(pathscope.Kind) []string { return []string{root} }, nil)
 	return root, m

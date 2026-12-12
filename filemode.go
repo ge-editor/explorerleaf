@@ -47,15 +47,6 @@ type FileMode struct {
 	git   gitStatuses // read by Reload
 }
 
-// SetGitStatus switches the git status marks (M, A, U ...) on or off. They
-// are on by default, and are read again by Reload.
-func (m *FileMode) SetGitStatus(on bool) {
-	m.noGit = !on
-	if !on {
-		m.git = nil
-	}
-}
-
 // FileModeFactory returns a ModeFactory. roots supplies the directories of a
 // PathScope kind (see workspace.ScopeRoots); defaultScope is the kind a new
 // pane starts with (the setting of the workspace).
@@ -98,6 +89,9 @@ func (m *FileMode) SetScope(k pathscope.Kind) {
 		m.scope = k
 	}
 }
+
+// ScopeFeature is the PathScope feature of the file list (see Scoped).
+func (m *FileMode) ScopeFeature() pathscope.Feature { return pathscope.FeatureFiles }
 
 // Label is the mode name with its scope, for the mode line.
 func (m *FileMode) Label() string { return "Files:" + string(m.scope) }

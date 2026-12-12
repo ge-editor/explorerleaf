@@ -54,14 +54,18 @@ type Folder interface {
 }
 
 // Scoped is a Mode whose directories follow a PathScope (the file list, the
-// search). The scope belongs to the pane: a new pane starts from the setting
-// of the workspace, and changing it does not change the setting.
+// search). Each pane has its own scope. A new pane starts from the kind of the
+// workspace for ScopeFeature (Workspace.Scope); ApplyScope changes the scope
+// of a pane and keeps the kind for the workspace until ge quits, so that new
+// panes start from it. The workspace file is not changed.
 type Scoped interface {
 	Scope() pathscope.Kind
-	// SetScope changes the scope; an invalid kind is ignored. The mode
-	// lists (or searches) the directories of the new scope from its next
-	// Reload (or search) on.
+	// SetScope changes the scope of this mode only; an invalid kind is
+	// ignored. The mode lists (or searches) the directories of the new
+	// scope from its next Reload (or search) on.
 	SetScope(pathscope.Kind)
+	// ScopeFeature is the PathScope feature of the mode (files, search).
+	ScopeFeature() pathscope.Feature
 }
 
 // Replacer is a Mode that can replace what its rows show in the files.

@@ -17,8 +17,14 @@ does:
 - `all` is the directories of every open workspace, the default one included.
 
 The mode line shows `[Files:current]`. `explorer-scope KIND` changes the
-scope of the mode shown (this pane only); the workspace setting is the
-`files` entry of the PathScope settings (`workspace-set-scope files KIND`).
+scope of the mode shown in this pane, and new panes of the workspace start
+from that kind until ge quits (it is not saved). The workspace setting is the
+`files` entry of the PathScope settings (`workspace-set-scope files KIND`),
+which also drops the kind chosen in this run. A pane starts from the kind of
+its own workspace, also when it is made while another workspace is shown (a
+layout restored from a workspace file, a RootTree created for another
+workspace in the switch menu): the scopes are set when its RootTree is
+attached to the workspace (`workspace.OnAttach`).
 
 - Directories are shown before files and can be expanded or collapsed.
 - Typing filters the list. While a filter is active, files under the roots are
@@ -132,8 +138,10 @@ Replace: ...
   all, and `explorer-scope KIND` (in Search mode) or
   `explorer-search-scope KIND` sets it; the mode line shows
   `[Search:current 12/3]` (lines/files). A scope without directories
-  searches nothing. The workspace setting is the `search` entry of the
-  PathScope settings, next to `mark`, `recent` and `files`.
+  searches nothing. As in Files mode, the kind chosen is kept for the new
+  panes of the workspace until ge quits. The workspace setting is the
+  `search` entry of the PathScope settings, next to `mark`, `recent` and
+  `files`.
 - Only valid UTF-8 text files are searched: binary files, files over 2 MB and
   the directories Files mode hides are skipped. The result is cut at 5000
   lines or 5 seconds.

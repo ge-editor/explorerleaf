@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
+
+	"github.com/ge-editor/utils"
 )
 
 // Item is one row of a List.
@@ -146,9 +148,10 @@ func (l *List) parseFilter() {
 	}
 }
 
-// SetFilter sets the filter text. Space separated terms must all appear in
-// Item.Text (case-insensitive); terms that start with "|" are attributes of
-// the rows (see AttrFilter). A non-empty filter moves the cursor to the
+// SetFilter sets the filter text. Space separated terms must all match
+// Item.Text (case-insensitive; see rank, which also puts the better matches
+// first); terms that start with "|" are attributes of the rows (see
+// AttrFilter). A non-empty filter moves the cursor to the
 // first match; clearing it keeps the selected row when it is still shown.
 func (l *List) SetFilter(s string) {
 	if s == l.filter {
@@ -256,29 +259,56 @@ func (l *List) Visible(height int) (rows []Item, selected int) {
 	return rows, l.cursor - l.top
 }
 
+// rebuild makes the view: the items that pass the filter, the better matches
+// of the text terms first (see rank), in the order of the items among the
+// same rank.
 func (l *List) rebuild() {
-	l.view = l.view[:0]
-	for i, it := range l.items {
-		if l.matches(it) {
-			l.view = append(l.view, i)
-		}
-	}
+	l.view = utils.RankIndexes(len(l.items), 0, func(i int) int {
+		return l.rank(l.items[i])
+	})
 }
 
-func (l *List) matches(it Item) bool {
+// rank tells how well it matches the filter; a smaller rank is a better
+// match, and -1 is no match (or an attribute term that it does not pass).
+//
+// Every text term must match Item.Text (case-insensitively). Item.Text is a
+// path for the files ("pkg/sub/d.go"), and what is typed is mostly the name
+// of the file, so a term is matched with the last part of the text first
+// ("d.go"), as Alt+p does: whole, at its start, at the start of a word,
+// anywhere, or by the initials of its words ("mf" for mark_format.go; see
+// utils.MatchTermRank). A term that matches only elsewhere in the text (a
+// directory: "pkg", or a term with "/": "sub/d") still matches, after those.
+func (l *List) rank(it Item) int {
 	if l.attrFilter != nil && l.filter != "" && !l.attrFilter.MatchAttrs(it, l.attrs) {
-		return false
+		return -1
 	}
-	if len(l.terms) == 0 {
-		return true
-	}
-	text := strings.ToLower(it.Text)
+	total := 0
 	for _, term := range l.terms {
-		if !strings.Contains(text, term) {
-			return false
+		r := -1
+		if !strings.Contains(term, "/") {
+			r = utils.MatchTermRank(lastPart(it.Text), term)
 		}
+		if r < 0 {
+			r = utils.MatchTermRank(it.Text, term)
+			if r < 0 {
+				return -1
+			}
+			r += utils.MatchScattered + 1 // after every match of the last part
+		}
+		total += r
 	}
-	return true
+	return total
+}
+
+// lastPart is the text after the last "/" of text (a trailing "/", the mark
+// of a directory, is not counted): "pkg/sub/d.go" -> "d.go", "pkg/sub/" ->
+// "sub".
+func lastPart(text string) string {
+	text = strings.TrimSuffix(text, "/")
+	if i := strings.LastIndex(text, "/"); i >= 0 {
+		return text[i+1:]
+	}
+	return text
 }
 
 func (l *List) clamp() {

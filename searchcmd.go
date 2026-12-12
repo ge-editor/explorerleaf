@@ -15,7 +15,8 @@ import (
 // search form of the host (C-s, see ge/explorer_search_form.go).
 //
 //	explorer-scope KIND             current | workspaces | all: the directories of the
-//	                                current mode (Files or Search), this pane only
+//	                                current mode (Files or Search) of this pane; new
+//	                                panes start from it until ge quits (ApplyScope)
 //	explorer-search-scope KIND      the same for the Search mode, whatever mode is shown
 //	explorer-replace TEXT           replace every match in the result
 //	explorer-replace-file TEXT      replace the matches in the file of the selected row
@@ -80,7 +81,7 @@ func (e *ExplorerLeaf) searchCommands() []excommand.ExCommand {
 	return []excommand.ExCommand{
 		&command{
 			name: "explorer-scope",
-			desc: "Set the directories of the explorer mode shown (Files or Search): current, workspaces or all (this pane only).",
+			desc: "Set the directories of the explorer mode shown (Files or Search): current, workspaces or all (this pane, and new panes until ge quits).",
 			run: func(ctx context.Context, args []string) (bool, error) {
 				sm, ok := e.Mode().(Scoped)
 				if !ok {
@@ -92,7 +93,7 @@ func (e *ExplorerLeaf) searchCommands() []excommand.ExCommand {
 		},
 		&command{
 			name: "explorer-search-scope",
-			desc: "Set which directories are searched: current, workspaces or all (this pane only).",
+			desc: "Set which directories are searched: current, workspaces or all (this pane, and new panes until ge quits).",
 			run: func(ctx context.Context, args []string) (bool, error) {
 				sm := e.SearchMode()
 				if sm == nil {
@@ -108,15 +109,15 @@ func (e *ExplorerLeaf) searchCommands() []excommand.ExCommand {
 	}
 }
 
-// setScope sets the scope of a mode of this pane to the kind named text, and
-// lists the directories of the new scope (a file list) or says that the next
-// search uses them.
+// setScope sets the scope of a mode of this pane to the kind named text
+// (ApplyScope), and lists the directories of the new scope (a file list) or
+// says that the next search uses them.
 func (e *ExplorerLeaf) setScope(m Scoped, text string) error {
 	k, err := pathscope.ParseKind(text)
 	if err != nil {
 		return err
 	}
-	m.SetScope(k)
+	ApplyScope(m, k)
 	if _, isSearch := m.(*SearchMode); isSearch {
 		gecore.Echo.AddText("search scope: " + k.String() + " (search again)")
 		return nil

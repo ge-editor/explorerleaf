@@ -18,6 +18,7 @@ import (
 
 	"github.com/ge-editor/gecore"
 	"github.com/ge-editor/gecore/excommand"
+	"github.com/ge-editor/gecore/pathscope"
 	"github.com/ge-editor/gecore/screen"
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/keychord"
@@ -97,8 +98,6 @@ func (e *ExplorerLeaf) SetMode(name string) bool {
 }
 
 func (e *ExplorerLeaf) NextMode() { e.cycleMode(1) }
-func (e *ExplorerLeaf) PrevMode() { e.cycleMode(-1) }
-
 func (e *ExplorerLeaf) cycleMode(dir int) {
 	n := len(e.modes)
 	if n < 2 {
@@ -124,6 +123,26 @@ func (e *ExplorerLeaf) selectMode(i int) {
 // form when the pane comes to the Search mode.
 func (e *ExplorerLeaf) SetModeEntered(f func(name string)) { e.modeEntered = f }
 
+// setScopesFrom sets the scope of every Scoped mode of the pane to the kind
+// that scopeOf gives for its feature (an invalid kind is ignored). The pane
+// lists the directories of the new scope at its next Draw.
+func (e *ExplorerLeaf) setScopesFrom(scopeOf func(pathscope.Feature) pathscope.Kind) {
+	changed := false
+	for _, m := range e.modes {
+		sm, ok := m.(Scoped)
+		if !ok {
+			continue
+		}
+		if k := scopeOf(sm.ScopeFeature()); k.Valid() && k != sm.Scope() {
+			sm.SetScope(k)
+			changed = true
+		}
+	}
+	if changed {
+		e.needReload = true
+	}
+}
+
 // SearchMode returns the search mode of the pane, or nil.
 func (e *ExplorerLeaf) SearchMode() *SearchMode {
 	for _, m := range e.modes {
@@ -132,12 +151,6 @@ func (e *ExplorerLeaf) SearchMode() *SearchMode {
 		}
 	}
 	return nil
-}
-
-// InSearchMode reports that the Search mode is the one shown.
-func (e *ExplorerLeaf) InSearchMode() bool {
-	_, ok := e.Mode().(*SearchMode)
-	return ok
 }
 
 // Expand (the + key) unfolds the selected row of a tree mode; in the other
@@ -434,7 +447,7 @@ func (e *ExplorerLeaf) Draw(ctx context.Context) bool {
 		}
 	}
 	if e.active {
-		style = theme.ColorModeLineActive2
+		style = theme.ColorModeLineActive
 	} else {
 		style = theme.ColorModelineInactive
 	}
@@ -524,7 +537,6 @@ type command struct {
 
 func (c *command) Name() string { return c.name }
 
-// func (c *command) Aliases() []string   { return nil }
 func (c *command) Description() string { return c.desc }
 
 func (c *command) Execute(ctx context.Context, args []string) (bool, error) {

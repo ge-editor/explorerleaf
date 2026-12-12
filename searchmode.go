@@ -139,9 +139,9 @@ func lineKey(h searchHit) string { return fmt.Sprintf("l:%s:%d", h.Path, h.Line)
 // SearchMode searches the text of the files under the workspace directories
 // and lists the result as a tree:
 //
-//	- dir
-//	  - file name
-//	      line number: text
+//   - dir
+//   - file name
+//     line number: text
 //
 // Enter on a directory or file row folds or unfolds it, as in the file mode;
 // + and - (Expand and Collapse of the leaf) do it too. Enter on a line opens
@@ -206,9 +206,11 @@ func (m *SearchMode) SetFilter(string) {}
 // the pane is shown again. Search again from the form.
 func (m *SearchMode) Reload() error { return nil }
 
-// Scope is the PathScope of this pane's search. It is temporary: a new pane
-// starts from the setting of the workspace.
+// Scope is the PathScope of this pane's search (see Scoped).
 func (m *SearchMode) Scope() pathscope.Kind { return m.scope }
+
+// ScopeFeature is the PathScope feature of the search (see Scoped).
+func (m *SearchMode) ScopeFeature() pathscope.Feature { return pathscope.FeatureSearch }
 
 // SetScope changes which directories the next search covers.
 func (m *SearchMode) SetScope(k pathscope.Kind) {

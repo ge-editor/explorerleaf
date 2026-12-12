@@ -10,8 +10,8 @@ import (
 var backupFilePattern = regexp.MustCompile(`^.*\.~[^/]+~$`)
 
 type filePatterns struct {
-	include   []*filePattern
-	exclude   []*filePattern
+	include    []*filePattern
+	exclude    []*filePattern
 	hasInclude bool
 }
 
