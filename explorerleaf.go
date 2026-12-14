@@ -188,6 +188,23 @@ func (e *ExplorerLeaf) fold(fold bool, typed string) {
 func (e *ExplorerLeaf) listOp(f func(l *List)) {
 	if m := e.Mode(); m != nil {
 		f(m.List())
+		echoDescribe(m)
+	}
+}
+
+// echoDescribe shows what the mode says of the selected row in the echo
+// line (see Describer).
+func echoDescribe(m Mode) {
+	d, ok := m.(Describer)
+	if !ok {
+		return
+	}
+	it, ok := m.List().Selected()
+	if !ok {
+		return
+	}
+	if s := d.Describe(it); s != "" {
+		gecore.Echo.AddText(s)
 	}
 }
 
@@ -389,6 +406,9 @@ func (e *ExplorerLeaf) Draw(ctx context.Context) bool {
 	}
 	if e.needReload {
 		e.Reload()
+	}
+	if r, ok := e.Mode().(Refresher); ok {
+		r.Refresh()
 	}
 
 	a := e.explorerArea

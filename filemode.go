@@ -43,6 +43,15 @@ type FileMode struct {
 	seeded   map[string]bool // roots whose initial expansion was applied
 	flat     []Item          // cache of the whole-workspace list, nil = not built
 
+	// The rows under the files of an attribute (filemode_children.go).
+	// childAttrs are the attributes of the filter that have them,
+	// childVer the version their rows were made from, childPaths the files
+	// that have rows, collapsedFiles the files folded by the user.
+	childAttrs     []string
+	childVer       uint64
+	childPaths     map[string]bool
+	collapsedFiles map[string]bool
+
 	noGit bool        // true: no git status marks
 	git   gitStatuses // read by Reload
 }
@@ -63,6 +72,8 @@ func NewFileMode(roots func(pathscope.Kind) []string, defaultScope func() pathsc
 		ignore:   defaultIgnore,
 		expanded: map[string]bool{},
 		seeded:   map[string]bool{},
+
+		collapsedFiles: map[string]bool{},
 	}
 	m.list.SetAttrFilter(m) // "|modified" ... (see filemode_attrs.go)
 	return m
@@ -129,13 +140,19 @@ func (m *FileMode) Reload() error {
 func (m *FileMode) SetFilter(s string) {
 	wasFlat := m.filter != ""
 	m.filter = s
-	if wasFlat != (s != "") {
+	attrs := childAttrsOf(s)
+	sameAttrs := strings.Join(attrs, ",") == strings.Join(m.childAttrs, ",")
+	m.childAttrs = attrs
+	if wasFlat != (s != "") || !sameAttrs {
 		m.refill()
 	}
 	m.list.SetFilter(s)
 }
 
 func (m *FileMode) Activate(it Item) Activation {
+	if c, ok := it.Data.(childEntry); ok {
+		return Activation{Open: &Target{Path: c.Path, Line: c.Line, Col: c.Col}}
+	}
 	fe, ok := it.Data.(fileEntry)
 	if !ok {
 		return Activation{}
@@ -148,6 +165,12 @@ func (m *FileMode) Activate(it Item) Activation {
 		m.refill()
 		return Activation{}
 	}
+	if m.filter != "" && m.childPaths[fe.Path] {
+		// A file with rows under it (|errors) folds like a directory.
+		m.collapsedFiles[fe.Path] = !m.collapsedFiles[fe.Path]
+		m.refill()
+		return Activation{}
+	}
 	return Activation{Open: &Target{Path: fe.Path}}
 }
 
@@ -157,6 +180,12 @@ func (m *FileMode) refill() {
 		if m.flat == nil {
 			m.flat = m.flatItems()
 		}
+		if len(m.childAttrs) > 0 {
+			m.childVer = childVersion(m.childAttrs)
+			m.list.SetItems(m.withChildren(m.flat, m.childAttrs))
+			return
+		}
+		m.childPaths = nil
 		m.list.SetItems(m.flat)
 		return
 	}

@@ -32,6 +32,12 @@ type Item struct {
 	// Color is the color of the text (a file ignored by git); the default
 	// color when zero.
 	Color tcell.Color
+	// Parent is the Key of the row this row belongs to (the diagnostics
+	// under a file of "|errors"). Such a row is not matched by the filter:
+	// it is shown right after its parent, in the order of the items, when
+	// the parent is shown. Rows with a Parent must come after the parent in
+	// the items. Empty: a row of its own.
+	Parent string
 }
 
 func (it Item) display() string {
@@ -59,6 +65,8 @@ type List struct {
 	// cursor and top are indexes into view.
 	cursor int
 	top    int
+	// hasChildren is true when an item has a Parent.
+	hasChildren bool
 }
 
 // SetItems replaces the items. The cursor stays on the row with the same
@@ -71,6 +79,13 @@ func (l *List) SetItems(items []Item) {
 	cursor := l.cursor
 
 	l.items = items
+	l.hasChildren = false
+	for _, it := range items {
+		if it.Parent != "" {
+			l.hasChildren = true
+			break
+		}
+	}
 	l.rebuild()
 
 	l.cursor = cursor
@@ -261,11 +276,32 @@ func (l *List) Visible(height int) (rows []Item, selected int) {
 
 // rebuild makes the view: the items that pass the filter, the better matches
 // of the text terms first (see rank), in the order of the items among the
-// same rank.
+// same rank. The rows with a Parent follow their parent.
 func (l *List) rebuild() {
-	l.view = utils.RankIndexes(len(l.items), 0, func(i int) int {
+	top := utils.RankIndexes(len(l.items), 0, func(i int) int {
+		if l.items[i].Parent != "" {
+			return -1
+		}
 		return l.rank(l.items[i])
 	})
+	if !l.hasChildren {
+		l.view = top
+		return
+	}
+	children := map[string][]int{}
+	for i, it := range l.items {
+		if it.Parent != "" {
+			children[it.Parent] = append(children[it.Parent], i)
+		}
+	}
+	view := make([]int, 0, len(top))
+	for _, i := range top {
+		view = append(view, i)
+		if k := l.items[i].Key; k != "" {
+			view = append(view, children[k]...)
+		}
+	}
+	l.view = view
 }
 
 // rank tells how well it matches the filter; a smaller rank is a better

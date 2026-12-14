@@ -58,6 +58,23 @@ attached to the workspace (`workspace.OnAttach`).
   (the files open in a buffer), `|dirty` `|d` (with unsaved changes),
   `|marked` (with a Mark), `|errors` `|e` and `|warnings` `|w` (open files
   with a diagnostic of the language server).
+
+  An attribute registered with `RegisterFileAttrChildren` also has rows under
+  its files. ge gives `|errors` and `|warnings` the diagnostics of each file,
+  as a tree that folds:
+
+  ```
+  - src/a.go  (E1 W1)
+        120: if x := foo(bar; x {          E
+        388: return nil, err               W
+  + src/b.go  (E2)
+  ```
+
+  Enter on a file folds or unfolds its rows; Enter on a row opens the file at
+  its place, and the message of the row under the cursor is shown in the echo
+  line (`Describer`). The rows are not matched by the text of the filter: they
+  follow their file (`Item.Parent`). They are rebuilt before a draw when the
+  data changed (`Refresher`, with the version given at registration).
 - `.git`, `.hg`, `.svn`, and `node_modules` directories are skipped.
 - Activating a file sends a `tree.OpenRequest` with
   `tree.DispatchLeafRequest` to the registered `editorleaf` type. The editor

@@ -76,3 +76,17 @@ type Replacer interface {
 	// selected line only).
 	BuildReplace(with, scope string) (tree.ReplaceRequest, error)
 }
+
+// Refresher is a Mode whose rows follow data that changes by itself (the
+// diagnostics of "|errors"). Refresh is called before every Draw; it should
+// be cheap when nothing changed.
+type Refresher interface {
+	Refresh()
+}
+
+// Describer is a Mode that has more to say about a row than fits in it (the
+// message of a diagnostic). The explorer shows Describe of the row in the
+// echo line when the cursor moves onto it; "" shows nothing.
+type Describer interface {
+	Describe(Item) string
+}
