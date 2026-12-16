@@ -56,8 +56,10 @@ attached to the workspace (`workspace.OnAttach`).
 
   The host adds attributes with `RegisterFileAttr`. ge adds `|open` `|o`
   (the files open in a buffer), `|dirty` `|d` (with unsaved changes),
-  `|marked` (with a Mark), `|errors` `|e` and `|warnings` `|w` (open files
-  with a diagnostic of the language server).
+  `|marked` (with a Mark), `|errors` `|e` and `|warnings` `|w` (files with
+  a diagnostic of the language server: the open files, and the files the
+  server reports without their being open, as gopls does for every file of
+  the packages it analyzes).
 
   An attribute registered with `RegisterFileAttrChildren` also has rows under
   its files. ge gives `|errors` and `|warnings` the diagnostics of each file,

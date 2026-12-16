@@ -434,6 +434,11 @@ func (e *ExplorerLeaf) Draw(ctx context.Context) bool {
 		st := style
 		if i == selected {
 			st = style.Background(theme.ColorCursorLineBackground)
+			// The whole row, also the gaps the strings do not cover
+			// (between the name and the mark, after the mark).
+			row := a
+			row.Y, row.Height = a.Y+i, 1
+			e.screen.FillRect(row, ' ', st)
 		}
 		nst := st // the name
 		if it.Color != tcell.ColorDefault {
