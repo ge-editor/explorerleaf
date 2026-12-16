@@ -416,7 +416,7 @@ func (e *ExplorerLeaf) Draw(ctx context.Context) bool {
 		return false
 	}
 
-	style := theme.ColorDefault
+	style := theme.ColorDefault.Background(theme.ColorExplorerBackground)
 	e.screen.FillRect(a, ' ', style)
 
 	m := e.Mode()
