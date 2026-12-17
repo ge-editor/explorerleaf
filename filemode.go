@@ -53,7 +53,8 @@ type FileMode struct {
 	collapsedFiles map[string]bool
 
 	noGit bool        // true: no git status marks
-	git   gitStatuses // read by Reload
+	git   gitStatuses // the marks shown (gitLoader)
+	gitLd gitLoader   // reads the marks on another goroutine
 }
 
 // FileModeFactory returns a ModeFactory. roots supplies the directories of a
@@ -123,11 +124,16 @@ func (m *FileMode) Name() string { return "Files" }
 func (m *FileMode) List() *List  { return &m.list }
 
 // Reload rereads the directories.
+//
+// The git statuses are read on another goroutine (git takes up to
+// gitCommandLimit for each command): the list keeps the marks it had until
+// the new ones are read, then Refresh shows them.
 func (m *FileMode) Reload() error {
 	m.flat = nil
-	m.git = nil
-	if !m.noGit {
-		m.git = loadGitStatuses(m.rootDirs())
+	if m.noGit {
+		m.git = nil
+	} else {
+		m.gitLd.start(m.rootDirs())
 	}
 	if len(m.rootDirs()) == 0 {
 		m.list.SetItems(nil)

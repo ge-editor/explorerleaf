@@ -227,6 +227,14 @@ func badgeCounts(rows []AttrChild) string {
 // Refresh implements Refresher: it rebuilds the rows when the data of the
 // attributes with rows changed.
 func (m *FileMode) Refresh() {
+	if g, ok := m.gitLd.take(); ok && !m.noGit {
+		// New git marks (Reload): the items are made again with them, the
+		// whole list (m.flat) too, which lists the deleted files of git.
+		m.git = g
+		m.flat = nil
+		m.refill()
+		return
+	}
 	if m.filter == "" || len(m.childAttrs) == 0 {
 		return
 	}

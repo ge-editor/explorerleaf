@@ -22,7 +22,6 @@ import (
 	"github.com/ge-editor/gecore/screen"
 	"github.com/ge-editor/gecore/tree"
 	"github.com/ge-editor/keychord"
-	"github.com/ge-editor/locale"
 	"github.com/ge-editor/theme"
 )
 
@@ -41,11 +40,7 @@ type ExplorerLeaf struct {
 	viewArea     screen.Rect // include mode line
 	explorerArea screen.Rect
 
-	verticalThreshold int // Changes depending on screen size
-
 	keyDispatcher *keychord.RootNode
-
-	locale locale.Locale // Locale interface
 
 	modes   []Mode
 	current int

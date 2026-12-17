@@ -7,10 +7,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/ge-editor/gecore/screen"
 	"github.com/ge-editor/theme"
 )
 
@@ -226,6 +228,62 @@ func gitRun(dir string, args ...string) ([]byte, error) {
 	}
 	return out.Bytes(), nil
 }
+
+// gitLoader reads the git statuses of a list on another goroutine, so that
+// a reload does not hold the UI while git runs. start and take are called on
+// the UI goroutine; the result of the last start only is kept, and the screen
+// is drawn again when it is ready (the explorer's Draw calls Refresh, which
+// takes it).
+type gitLoader struct {
+	mu   sync.Mutex
+	seq  uint64      // the last load started
+	pub  uint64      // the load res comes from
+	seen uint64      // the load taken last
+	res  gitStatuses // the result of load pub
+}
+
+// start begins reading the statuses of roots.
+func (l *gitLoader) start(roots []string) {
+	l.mu.Lock()
+	l.seq++
+	seq := l.seq
+	l.mu.Unlock()
+	go func() {
+		res := loadGitStatuses(roots)
+		l.mu.Lock()
+		if seq < l.seq || seq <= l.pub {
+			l.mu.Unlock() // a later load was started: it gives the marks
+			return
+		}
+		l.pub, l.res = seq, res
+		l.mu.Unlock()
+		gitLoaded()
+	}()
+}
+
+// take returns the statuses read last, once: ok is false when there are no
+// new ones since the last take.
+func (l *gitLoader) take() (gitStatuses, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.pub == l.seen {
+		return nil, false
+	}
+	l.seen = l.pub
+	return l.res, true
+}
+
+// gitLoaded makes the screen be drawn again with the new marks. A variable
+// so that the tests need no screen.
+var gitLoaded = func() {
+	screen.ForceRedraw()
+	// Dropped when the queue is full: the events in it are drawn anyway.
+	screen.Get().Post(tcell.NewEventInterrupt(gitLoadedMarker))
+}
+
+// gitLoadedMarker is the data of the EventInterrupt that wakes the main loop
+// when the git marks of an explorer are read.
+const gitLoadedMarker = "ge-explorer-git"
 
 // loadGitStatuses reads the status of every root. A root that is not in a
 // repository, or an environment without git, gives no marks for it.
